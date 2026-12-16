@@ -1,0 +1,68 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Угадай аниме</title>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@1,700;1,900&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}body{margin:0;font:italic 700 15px Montserrat,sans-serif;background:#7d6bb0;color:#1d1430;padding:14px}
+main{max-width:560px;margin:auto;background:#efc9a8;border:5px solid #fff;border-radius:24px;padding:16px}
+h1{margin:0 0 12px;background:#b9562c;color:#fff;border:4px solid #fff;border-radius:16px;padding:8px 16px;transform:rotate(-2deg);width:max-content;font-size:22px}
+h3{margin:14px 0 6px;font-size:14px}.row{display:flex;gap:8px;flex-wrap:wrap}
+button,input{font:inherit;border:3px solid #fff;border-radius:14px;padding:11px;flex:1;min-width:90px}
+button{background:#777087;color:#fff;cursor:pointer;text-shadow:0 2px #0007;box-shadow:0 3px #0004}
+button.on{background:#e0a91f}button.go{background:#38a84d;font-size:20px}button:disabled{opacity:.6;cursor:default}
+li{display:flex;justify-content:space-between;padding:3px 0}ul{padding:0;list-style:none}
+#text{background:#fff;border-radius:16px;padding:18px;text-align:center;font-size:18px}img{max-width:100%;max-height:300px;display:block;margin:8px auto;border-radius:12px}
+[hidden]{display:none!important}
+</style>
+<main><h1>⚙️ Угадай аниме</h1>
+<div id="login" class="row"><input id="name" placeholder="Твой ник" maxlength="16"><button class="go" id="enter">Войти в лобби</button></div>
+<section id="lobby" hidden><div class="row"><button id="invite">👥 Пригласить</button></div><div id="opts"></div><div class="row" style="margin-top:14px"><button class="go" id="play">ИГРАТЬ</button></div></section>
+<section id="game" hidden><h3 id="info"></h3><h3 id="clock"></h3><div id="text"></div><img id="pic" alt="" hidden><div id="ans" class="row" style="margin-top:10px"></div></section>
+<h3 id="msg"></h3><ul id="players"></ul></main>
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const s=io(),$=id=>document.getElementById(id);let st,tick;
+const el=(t,txt,fn)=>{const e=document.createElement(t);e.textContent=txt;if(fn)e.onclick=fn;return e};
+const modes={chars:'👤 Персонажи',scenes:'🌄 Сцены',shoes:'👟 Обувь',eyes:'👀 Глаза',food:'🥧 Еда',desc:'📝 Описание'};
+$('enter').onclick=()=>{s.emit('join',$('name').value);$('login').hidden=true;$('lobby').hidden=false};
+$('invite').onclick=()=>navigator.clipboard?.writeText(location.href).then(()=>$('msg').textContent='Ссылка скопирована').catch(()=>{})||prompt('Ссылка',location.href);
+$('play').onclick=()=>s.emit('play');
+function group(title,key,items,multi){
+  const box=$('opts'),row=el('div','');row.className='row';box.append(el('h3',title),row);
+  for(const [v,label] of items){
+    const cur=st.S[key],on=multi?cur.includes(v):cur===v;
+    const b=el('button',(on?'✔ ':'')+label,()=>{
+      let val=multi?(on?cur.filter(x=>x!==v):[...cur,v]):v;
+      if(v==='custom'){val=prompt('Своё число');if(!val)return}
+      s.emit('settings',{...st.S,[key]:val})});
+    if(on)b.className='on';
+    b.disabled=st.host!==s.id||(key==='modes'&&!st.have.includes(v));row.append(b)}
+}
+s.on('state',d=>{
+  st=d;const S=d.S,nums=(a,u='')=>[['custom','✏️ Своё'],...a.map(n=>[n,n+u])];
+  $('opts').innerHTML='';
+  group('🏁 Условие победы','win',[['points','🏆 Очки'],['lives','❤️ Жизни']]);
+  group('⏱ Время на вопрос: '+S.time+'с','time',nums([18,24,30],'с'));
+  S.win==='points'?group('🎯 Раунды: '+S.rounds,'rounds',nums([8,10,12])):group('❤️ Жизни: '+S.lives,'lives',nums([5,8,10]));
+  group('📊 Сложность','diff',[['easy','Легко'],['medium','Средне'],['hard','Сложно'],['otaku','Отаку']],true);
+  group('✍️ Ответ','choice',[[true,'Варианты'],[false,'Вписать самому']]);
+  group('🤖 Бот','bot',[[false,'Без бота'],[true,'Играть с ИИ']]);
+  group('🎮 Режимы','modes',Object.entries(modes),true);
+  $('play').disabled=d.host!==s.id;
+  $('players').innerHTML='';
+  for(const p of d.players){const li=el('li','');li.append(el('span',(p.id===d.host?'👑 ':'')+p.name+(d.playing&&p.done?' ✔':'')),el('span',S.win==='lives'?'❤️ '+p.lives:p.score+' очк.'));$('players').append(li)}
+});
+s.on('question',q=>{
+  $('lobby').hidden=true;$('game').hidden=false;$('msg').textContent='';
+  $('info').textContent='Вопрос '+q.n+(q.total?' из '+q.total:'')+', '+modes[q.mode];
+  $('text').textContent=q.text||'Из какого это аниме?';$('pic').hidden=!q.img;if(q.img)$('pic').src=q.img;
+  const box=$('ans');box.innerHTML='';
+  const send=(v,b)=>{s.emit('answer',v);if(b)b.className='on';box.querySelectorAll('button,input').forEach(x=>x.disabled=true)};
+  if(q.options)q.options.forEach(o=>{const b=el('button',o,()=>send(o,b));b.style.flexBasis='45%';box.append(b)});
+  else{const i=el('input','');i.placeholder='Название аниме';i.onkeydown=e=>{if(e.key==='Enter')send(i.value)};box.append(i,el('button','Ответить',()=>send(i.value)))}
+  const end=Date.now()+q.end;clearInterval(tick);
+  tick=setInterval(()=>$('clock').textContent='⏱ '+Math.max(0,Math.ceil((end-Date.now())/1000)),200);
+});
+s.on('reveal',r=>{clearInterval(tick);$('msg').textContent='Правильный ответ: '+r.answer});
+s.on('over',rank=>{clearInterval(tick);$('game').hidden=true;$('lobby').hidden=false;$('msg').textContent='🏆 Победитель: '+(rank[0]?.name||'никто')});
+s.on('msg',t=>$('msg').textContent=t);
+s.on('disconnect',()=>$('msg').textContent='Связь потеряна, обнови страницу');
+</script></html>
