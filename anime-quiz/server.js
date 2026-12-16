@@ -72,4 +72,5 @@ io.on('connection',s=>{
     state();
   });
 });
+require('./moments')(Q).then(()=>state());
 srv.listen(process.env.PORT||3000,()=>console.log('http://localhost:'+(process.env.PORT||3000)));
